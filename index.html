@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Eco Inspector - SINBA</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #f0fdf4;
+            overflow-x: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            border-radius: 1rem;
+            overflow: hidden;
+            background: white;
+            aspect-ratio: 16/9;
+        }
+
+        /* Mobile full‑screen rotation */
+        @media (max-width: 768px) {
+            @media (orientation: landscape) {
+                .game-container {
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    width: 100vw;
+                    height: 100vh;
+                    max-width: none;
+                    aspect-ratio: auto;
+                }
+            }
+        }
+
+        /* Quick tap feedback */
+        .hotspot:active {
+            transform: scale(0.95);
+        }
+
+        /* Responsive height adjustments for mobile */
+        @media (max-width: 768px) {
+            .game-container {
+                /* Ensures it doesn't get too short on portrait */
+                min-height: 40vh;
+            }
+            .hotspot-icon {
+                max-width: 70px;
+                max-height: 70px;
+            }
+            .hotspot {
+                min-width: 120px;
+                min-height: 120px;
+            }
+        }
+
+        .map-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: opacity 0.5s ease-in-out;
+        }
+
+        .hotspot {
+            position: absolute;
+            cursor: pointer;
+            z-index: 50;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            /* Faster visual feedback on tap */
+            transition: transform 0.1s ease;
+            touch-action: manipulation;
+            /* Larger touch area for both mobile and desktop */
+            min-width: 80px;
+            min-height: 80px;
+            width: clamp(80px, 12vw, 180px);
+            height: clamp(80px, 12vw, 180px);
+                    }
+
+        .hotspot::before {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: rgba(239, 68, 68, 0.1);
+            border: 2px dashed rgba(239, 68, 68, 0.5); 
+            animation: pulse-ring 2s infinite;
+            pointer-events: none;
+        }
+
+        /* Expand hit area without visual impact */
+        .hotspot::after {
+            content: '';
+            position: absolute;
+            top: -30px;
+            left: -30px;
+            right: -30px;
+            bottom: -30px;
+            /* No background, just larger interactive zone */
+            pointer-events: auto;
+        }
+
+        /* Más área de selección en móvil */
+        @media (max-width: 768px) {
+            .hotspot::after {
+                top: -50px;
+                left: -50px;
+                right: -50px;
+                bottom: -50px;
+            }
+        }
+
+        .hotspot:hover::before {
+            background: rgba(239, 68, 68, 0.3);
+            border-color: rgba(239, 68, 68, 0.8);
+            border-style: solid;
+        }
+
+        .hotspot-icon {
+            width: 100%;
+            height: 100%;
+            max-width: 65px; 
+            max-height: 65px;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.6)) brightness(1.3);
+            transition: transform 0.2s;
+            pointer-events: none;
+        }
+
+        .hotspot:hover .hotspot-icon {
+            transform: scale(1.4) rotate(5deg);
+        }
+
+        .hotspot.found {
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.5); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+
+        /* Moving Object Logic */
+        .moving-object {
+            position: absolute;
+            top: 50%; /* initial position */
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80px; 
+            height: auto;
+            z-index: 45; /* Below hotspots but above map */
+            pointer-events: none; /* So it doesn't block clicks */
+            filter: drop-shadow(0 10px 8px rgba(0,0,0,0.4));
+            transition: left 0.8s ease-in-out, top 0.8s ease-in-out;
+        }
+
+        @media (min-width: 768px) {
+            .moving-object {
+                width: 120px;
+            }
+        }
+
+        .progress-bar-fill { transition: width 1s linear; }
+        
+        .level-badge {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        }
+
+        /* Podium Animations */
+        .podium-place {
+            transition: transform 0.3s ease;
+        }
+        .podium-place:hover {
+            transform: translateY(-10px);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 md:p-4 bg-gray-50">
+
+    <!-- Audio Elements -->
+    <audio id="bg-music" src="hitslab-lounge-jazz-elevator-music-324902.mp3" loop></audio>
+
+    <!-- Header / HUD -->
+    <div class="w-full max-w-[1200px] mb-4 flex flex-col sm:flex-row justify-between items-center gap-4 bg-white p-3 md:p-4 rounded-xl shadow-sm border border-green-100 z-10">
+        <div class="flex items-center gap-3 w-full sm:w-auto">
+            <div class="bg-green-100 p-2 rounded-lg text-green-600 hidden sm:block">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 md:h-8 md:w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            </div>
+            <div class="flex-1">
+                <h1 class="text-xl md:text-2xl font-black text-gray-800 tracking-tight flex justify-between items-center w-full">
+                    <span>ECO INSPECTOR</span>
+                    <span id="display-player-name" class="text-sm font-bold text-green-600 bg-green-50 px-3 py-1 rounded-full sm:hidden"></span>
+                </h1>
+                <div class="flex items-center gap-2">
+                    <span class="level-badge text-white text-xs font-bold px-2 py-0.5 rounded-full uppercase tracking-wide" id="level-indicator">Nivel 1</span>
+                    <p class="text-xs text-gray-500 font-bold uppercase tracking-wider truncate max-w-[150px] sm:max-w-none" id="level-name">Oficina Central</p>
+                </div>
+            </div>
+            <div id="display-player-name-desktop" class="hidden sm:block text-sm font-bold text-green-600 bg-green-50 px-3 py-1 rounded-full"></div>
+        </div>
+
+        <div class="flex items-center gap-4 md:gap-6 w-full sm:w-auto justify-between sm:justify-end">
+            <div class="flex flex-col items-end flex-1 sm:flex-none">
+                <span class="text-[10px] md:text-xs font-bold text-gray-400 uppercase">Tiempo Restante</span>
+                <div class="text-xl md:text-2xl font-black text-gray-800 font-mono" id="timer-display">01:30</div>
+                <div class="w-full sm:w-32 h-2 bg-gray-200 rounded-full mt-1 overflow-hidden">
+                    <div id="timer-bar" class="h-full bg-green-500 progress-bar-fill" style="width: 100%"></div>
+                </div>
+            </div>
+
+            <div class="flex flex-col items-end min-w-[70px] md:min-w-[100px]">
+                <span class="text-[10px] md:text-xs font-bold text-gray-400 uppercase">Progreso</span>
+                <div class="text-xl md:text-2xl font-black text-green-600"><span id="score-count">0</span><span class="text-gray-400 text-lg">/</span><span id="total-count">0</span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Area -->
+    <div class="game-container relative group select-none bg-gray-200" id="game-container-element">
+        <img id="game-map" src="" alt="Mapa del Nivel" class="map-layer rounded-xl">
+        
+        <!-- Moving Object -->
+        <img src="mal2.png" id="moving-character" class="moving-object" alt="Mascota" style="left: 50%; top: 50%;">
+
+        <div id="hotspots-layer" class="absolute inset-0 w-full h-full pointer-events-none">
+            <!-- Hotspots injected via JS -->
+        </div>
+
+        <!-- Overlay -->
+        <div id="game-overlay" class="absolute inset-0 bg-white/95 backdrop-blur-md z-50 flex flex-col items-center justify-center text-center p-4 md:p-8 rounded-xl transition-opacity duration-500">
+            <div class="max-w-md animate-bounce-slow flex flex-col items-center">
+                <div id="overlay-icon-container" class="inline-block p-4 rounded-full bg-green-100 text-green-600 mb-4 md:mb-6">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 md:h-16 md:w-16" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <h2 id="overlay-title" class="text-2xl md:text-4xl font-black text-gray-800 mb-2">¿Listo para inspeccionar?</h2>
+                <p id="overlay-message" class="text-sm md:text-lg text-gray-600 mb-6 md:mb-8">Hay infracciones ambientales ocultas. Encuéntralas antes de que se agote el tiempo.</p>
+                
+                <button onclick="startLevel()" id="action-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 md:py-4 md:px-8 rounded-full shadow-lg transform transition hover:-translate-y-1 hover:shadow-xl text-lg md:text-xl flex items-center gap-2 mx-auto">
+                    <span>Comenzar Inspección</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 md:h-6 md:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </button>
+                
+                <!-- View Leaderboard Button -->
+                <button onclick="showLeaderboard(false)" id="leaderboard-btn" class="mt-4 text-green-600 hover:text-green-800 font-bold underline text-sm">Ver Tabla de Posiciones</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="mt-6 w-full max-w-[1200px] flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-4 opacity-80 hover:opacity-100 transition-opacity text-center sm:text-left z-10">
+        <p class="text-xs md:text-sm text-gray-500 font-bold uppercase tracking-wider">Diseñado por Waffles Tech para Sinba</p>
+        <img src="logowaffless.png" alt="Waffles Tech Logo" class="h-8 md:h-10 object-contain drop-shadow-sm">
+    </div>
+
+    <!-- Feedback Modal -->
+    <div id="feedback-modal" class="fixed inset-0 z-[60] flex items-center justify-center pointer-events-none opacity-0 transition-opacity duration-300 bg-black/40">
+        <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-sm w-11/12 mx-4 transform scale-90 transition-transform duration-300 border-l-8 border-green-500 pointer-events-auto" id="modal-content">
+            <div class="flex justify-between items-start mb-4">
+                <h3 class="text-lg md:text-xl font-bold text-gray-800" id="modal-title">Título del Problema</h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <div class="mb-4">
+                <p class="text-sm md:text-base text-gray-600 mb-2"><strong class="text-red-500">Infracción:</strong> <span id="modal-problem">Descripción...</span></p>
+                <div class="bg-green-50 p-3 rounded-lg border border-green-100">
+                    <p class="text-green-800 text-xs md:text-sm"><strong class="block mb-1">💡 Solución Correcta:</strong> <span id="modal-solution">Solución...</span></p>
+                </div>
+            </div>
+            <button onclick="closeModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold py-3 md:py-2 px-4 rounded-lg transition">Entendido</button>
+        </div>
+    </div>
+
+    <!-- Registration Modal -->
+    <div id="registration-modal" class="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-6 md:p-8 max-w-md w-11/12 text-center shadow-2xl">
+            <div class="mb-4 inline-block bg-green-100 p-3 rounded-full text-green-600">
+               <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+            </div>
+            <h2 class="text-2xl md:text-3xl font-black text-gray-800 mb-2">Bienvenido a Eco Inspector</h2>
+            <p class="text-gray-600 mb-6 text-sm md:text-base">Ingresa tu nombre para guardar tus puntuaciones y competir en el podio.</p>
+            <input type="text" id="player-name-input" placeholder="Tu Nombre o Apodo" class="w-full border-2 border-gray-300 rounded-xl p-3 mb-6 text-lg focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200">
+            <button onclick="saveNameAndStart()" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl text-lg md:text-xl transition shadow-lg hover:shadow-xl">Guardar y Jugar</button>
+        </div>
+    </div>
+
+    <!-- Leaderboard / Podium Modal -->
+    <div id="podium-modal" class="fixed inset-0 z-[90] bg-black/80 flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div class="bg-white rounded-2xl p-4 md:p-6 w-11/12 max-w-4xl max-h-[90vh] flex flex-col relative shadow-2xl">
+            <button onclick="closeLeaderboard()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            </button>
+            <h2 class="text-2xl md:text-4xl font-black text-center mb-6 text-gray-800 tracking-tight">🏆 Mejores Inspectores 🏆</h2>
+            
+            <div id="podium-loading" class="text-center text-gray-500 my-10 flex flex-col items-center">
+                <svg class="animate-spin h-10 w-10 text-green-500 mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <p class="text-lg">Cargando puntuaciones desde la base de datos...</p>
+            </div>
+            
+            <div class="overflow-y-auto flex-1 pr-2 pb-4 hide-scrollbar">
+                <!-- Top 3 Podium -->
+                <div id="podium-top3" class="flex justify-center items-end gap-2 md:gap-6 mb-8 hidden mt-10">
+                    <!-- Javascript will inject here -->
+                </div>
+                
+                <!-- Rest of list -->
+                <div id="podium-list" class="flex flex-col gap-3 hidden">
+                    <!-- Javascript will inject here -->
+                </div>
+            </div>
+            
+            <div id="podium-action-container" class="mt-6 pt-4 border-t border-gray-100 hidden">
+                <button onclick="restartGameFull()" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-4 rounded-xl text-xl shadow-lg transform transition hover:-translate-y-1 hover:shadow-xl">Jugar de Nuevo</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cinematic Intro -->
+    <div id="cinematic-intro" class="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center transition-opacity duration-1000">
+        <audio id="intro-audio" src="1.mp3.mp3"></audio>
+        <img src="ba.png" alt="Sinba" id="intro-logo" class="h-24 md:h-40 object-contain opacity-0 transform scale-50 transition-all duration-1000 ease-out">
+        <p id="intro-slogan" class="text-white text-sm md:text-xl tracking-widest mt-6 opacity-0 transition-opacity duration-1000 uppercase font-light text-center px-4">Cocreando un mundo donde nada y nadie sobra.</p>
+        
+        <div id="intro-footer" class="absolute bottom-6 md:bottom-10 flex flex-col items-center justify-center opacity-0 transition-opacity duration-1000">
+            <p class="text-[10px] md:text-xs text-gray-500 font-bold uppercase tracking-widest mb-2">Diseñado por</p>
+            <img src="logowaffless.png" alt="Waffles Tech Logo" class="h-5 md:h-8 object-contain opacity-70">
+        </div>
+    </div>
+
+    <!-- Firebase Script Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyAbnEYCMoeL_fyx0uLIDmNObSkZXlyW8aQ",
+            authDomain: "economiacircular2-4b2d1.firebaseapp.com",
+            databaseURL: "https://economiacircular2-4b2d1-default-rtdb.firebaseio.com",
+            projectId: "economiacircular2-4b2d1",
+            storageBucket: "economiacircular2-4b2d1.firebasestorage.app",
+            messagingSenderId: "925526720111",
+            appId: "1:925526720111:web:c1180d6d59d11029ac979a",
+            measurementId: "G-102K7ZWGG5"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        window.saveScoreToFirebase = async (name, score, time) => {
+            try {
+                await addDoc(collection(db, "scores"), {
+                    name: name,
+                    score: score,
+                    time: time,
+                    date: new Date().toISOString()
+                });
+                console.log("Score saved successfully!");
+            } catch (e) {
+                console.error("Error adding document: ", e);
+            }
+        };
+
+        window.getTopScores = async () => {
+            try {
+                // Ordenar por mayor puntaje, y luego por menor tiempo (requiere índice compuesto)
+                const q = query(collection(db, "scores"), orderBy("score", "desc"), orderBy("time", "asc"), limit(10));
+                const querySnapshot = await getDocs(q);
+                const scores = [];
+                querySnapshot.forEach((doc) => {
+                    scores.push(doc.data());
+                });
+                return scores;
+            } catch (error) {
+                console.warn("Índice compuesto no disponible, usando query simple:", error);
+                // Fallback: solo ordenar por puntaje si el índice compuesto no existe
+                try {
+                    const qSimple = query(collection(db, "scores"), orderBy("score", "desc"), limit(10));
+                    const snap = await getDocs(qSimple);
+                    const scores = [];
+                    snap.forEach((doc) => scores.push(doc.data()));
+                    // Ordenar localmente por tiempo para desempate
+                    scores.sort((a, b) => b.score - a.score || a.time - b.time);
+                    return scores;
+                } catch (e2) {
+                    console.error("Error fetching scores (fallback):", e2);
+                    return null; // null indica error de conexión
+                }
+            }
+        };
+    </script>
+
+    <!-- Game Logic -->
+    <script>
+        // --- DATA DE JUEGO ---
+        const levels = [
+            {
+                id: 1,
+                name: "Oficina Central",
+                image: "https://image.qwenlm.ai/public_source/1295752a-41d8-4e26-9575-d8f3070b26aa/1fcddb9dc-daa4-4a7e-9259-f4b443747a7e.png", 
+                time: 90,
+                hotspots: [
+                    { id: 101, title: "Desperdicio de Energía", problem: "Luces encendidas de día.", solution: "Apagar luces y usar luz natural.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2v1"/><path d="M12 7a5 5 0 0 1 5 5c0 2.5-2 4.5-4.5 4.5S8 14.5 8 12a5 5 0 0 1 5-5Z"/></svg>`, top: 4, left: 70, width: 8, height: 8, topMobile: 4, leftMobile: 80,widthMobile: 4, heightMobile: 4 },
+                    { id: 102, title: "Vampiros Energéticos", problem: "PCs enchufados sin uso.", solution: "Desconectar equipos al salir.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>`, top: 20, left: 23, width: 7, height: 7, topMobile: 13, leftMobile: 10, widthMobile: 7, heightMobile: 7},
+                    { id: 103, title: "Fuga de Agua", problem: "Grifo goteando en baño.", solution: "Reparar junta inmediatamente.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#3B82F6" stroke-width="2"><path d="M12 2.69l5.74 5.88a5.93 5.93 0 0 1 0 8.28L12 22.31l-5.74-5.46a5.93 5.93 0 0 1 0-8.28L12 2.69z"/></svg>`, top: 53, left: 64, width: 6, height: 6, topMobile: 62, leftMobile: 60 },
+                    { id: 104, title: "Residuos Mezclados", problem: "Basura orgánica con plásticos.", solution: "Separar residuos correctamente.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`, top: 65, left: 30, width: 7, height: 7, topMobile: 60, leftMobile: 30 },
+                    { id: 105, title: "Climatización Ineficiente", problem: "A/C con ventanas abiertas.", solution: "Cerrar ventanas al usar A/C.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="2"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>`, top: 12, left: 40, width: 8, height: 8, topMobile: 40, leftMobile: 80 },
+                    { id: 106, title: "Quema de Residuos", problem: "Quema de basura en patio.", solution: "Prohibida la quema. Gestionar recogida.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`, top: 55, left: 82, width: 10, height: 10, topMobile: 80, leftMobile: 10 }
+                ]
+            },
+            {
+                id: 2,
+                name: "Taller Industrial",
+                image: "taller.png",
+                time: 75,
+                hotspots: [
+                    { id: 201, title: "Derrame de Aceite", problem: "Mancha de aceite sin limpiar.", solution: "Limpiar y colocar señal.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#78350F" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>`, top: 65, left: 40, width: 8, height: 8 ,topMobile: 65, leftMobile: 45},
+                    { id: 202, title: "Residuos Peligrosos", problem: "Bidones sin etiquetar.", solution: "Etiquetar y almacenar bien.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#F97316" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`, top: 30, left: 70, width: 7, height: 7,topMobile: 35, leftMobile: 80 },
+                    { id: 203, title: "Falta de EPP", problem: "Soldando sin careta.", solution: "Uso obligatorio de EPP.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#EF4444" stroke-width="2"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>`, top: 45, left: 20, width: 6, height: 6, topMobile: 25, leftMobile: 5, widthMobile: 5, heightMobile: 5 },
+                    { id: 204, title: "Humo Tóxico", problem: "Maquinaria emitiendo humo.", solution: "Mantenimiento de filtros.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#4B5563" stroke-width="2"><path d="M17.5 19c0-1.7-1.3-3-3-3h-11c-1.7 0-3 1.3-3 3s1.3 3 3 3h11c1.7 0 3-1.3 3-3z"/><path d="M17.5 19V5a2 2 0 0 0-2-2h-11a2 2 0 0 0-2 2v14"/></svg>`, top: 12, left: 50, width: 7, height: 7,topMobile: 3,leftMobile: 77,widthMobile: 7,heightMobile: 7},
+                    { id: 205, title: "Ruido Excesivo", problem: "Compresor sin aislamiento.", solution: "Instalar barreras acústicas.", icon: `<svg viewBox="0 0 24 24" fill="none" stroke="#8B5CF6" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`, top: 70, left: 15, width: 6, height: 6 }
+                ]
+            }
+        ];
+
+        // --- ESTADO DEL JUEGO ---
+        let currentLevelIndex = 0;
+        let timeLeft = 0;
+        let timerInterval;
+        let currentLevelScore = 0;
+        let isPlaying = false;
+        
+        // Variables Globales de Partida
+        let playerName = "";
+        let globalScore = 0;
+        let globalTimeUsed = 0;
+
+        // --- ELEMENTOS DOM ---
+        const gameContainerElement = document.getElementById('game-container-element');
+        const movingCharacter = document.getElementById('moving-character');
+        const gameMap = document.getElementById('game-map');
+        const hotspotsLayer = document.getElementById('hotspots-layer');
+        const timerDisplay = document.getElementById('timer-display');
+        const timerBar = document.getElementById('timer-bar');
+        const scoreCount = document.getElementById('score-count');
+        const totalCount = document.getElementById('total-count');
+        const levelIndicator = document.getElementById('level-indicator');
+        const levelName = document.getElementById('level-name');
+        const gameOverlay = document.getElementById('game-overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayMessage = document.getElementById('overlay-message');
+        const overlayIconContainer = document.getElementById('overlay-icon-container');
+        const actionBtn = document.getElementById('action-btn');
+        
+        const feedbackModal = document.getElementById('feedback-modal');
+        const modalContent = document.getElementById('modal-content');
+        const modalTitle = document.getElementById('modal-title');
+        const modalProblem = document.getElementById('modal-problem');
+        const modalSolution = document.getElementById('modal-solution');
+
+        const registrationModal = document.getElementById('registration-modal');
+        const playerNameInput = document.getElementById('player-name-input');
+        const displayNameDesktop = document.getElementById('display-player-name-desktop');
+        const displayNameMobile = document.getElementById('display-player-name');
+        
+        const podiumModal = document.getElementById('podium-modal');
+        const podiumLoading = document.getElementById('podium-loading');
+        const podiumTop3 = document.getElementById('podium-top3');
+        const podiumList = document.getElementById('podium-list');
+
+        // --- FUNCIONES PRINCIPALES ---
+        
+        // --- SISTEMA DE SONIDO (Web Audio API) ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(type) {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (type === 'bien') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(500, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            } else if (type === 'mal') {
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(150, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.2);
+                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.2);
+            }
+        }
+
+        function initGame() {
+            // Mostrar modal de registro al inicio si no hay nombre
+            if (!playerName) {
+                registrationModal.classList.remove('opacity-0', 'pointer-events-none');
+            } else {
+                loadLevelUI(currentLevelIndex);
+                showStartScreen();
+            }
+        }
+
+        window.saveNameAndStart = function() {
+            const name = playerNameInput.value.trim();
+            if (name.length < 2) {
+                alert("Por favor, ingresa un nombre válido (mínimo 2 caracteres).");
+                return;
+            }
+            playerName = name;
+            displayNameDesktop.innerText = "Agente " + playerName;
+            displayNameMobile.innerText = playerName;
+            
+            registrationModal.classList.add('opacity-0', 'pointer-events-none');
+            
+            // Iniciar música de fondo (requiere interacción previa del usuario)
+            const bgMusic = document.getElementById('bg-music');
+            bgMusic.volume = 0.3; // Volumen suave
+            bgMusic.play().catch(e => console.log("Audio autoplay bloqueado:", e));
+            
+            // Iniciar nivel 1
+            currentLevelIndex = 0;
+            globalScore = 0;
+            globalTimeUsed = 0;
+            loadLevelUI(currentLevelIndex);
+            showStartScreen();
+        }
+
+        function loadLevelUI(index) {
+            const level = levels[index];
+            gameMap.src = level.image;
+            levelIndicator.innerText = `Nivel ${level.id}`;
+            levelName.innerText = level.name;
+            currentLevelScore = 0;
+            scoreCount.innerText = "0";
+            
+            // Detectar si es móvil
+            const isMobile = window.innerWidth <= 768;
+            
+            hotspotsLayer.innerHTML = '';
+            level.hotspots.forEach(h => {
+                const el = document.createElement('div');
+                el.className = 'hotspot pointer-events-auto';
+                
+                // Usar posiciones móviles si existen y es móvil
+                const topPos = (isMobile && h.topMobile !== undefined) ? h.topMobile : h.top;
+                const leftPos = (isMobile && h.leftMobile !== undefined) ? h.leftMobile : h.left;
+                const widthVal = (isMobile && h.widthMobile !== undefined) ? h.widthMobile : h.width;
+                const heightVal = (isMobile && h.heightMobile !== undefined) ? h.heightMobile : h.height;
+                
+                el.style.top = `${topPos}%`;
+                el.style.left = `${leftPos}%`;
+                el.style.width = `${widthVal}%`;
+                el.style.height = `${heightVal}%`;
+                el.id = `hotspot-${h.id}`;
+                el.innerHTML = `<div class="hotspot-icon">${h.icon}</div>`;
+                
+                // Click for desktop
+                el.addEventListener('click', () => handleHotspotClick(h));
+                
+                // Touch for mobile: tanto al presionar como al pasar
+                el.addEventListener('touchstart', (e) => { 
+                    e.preventDefault(); 
+                    handleHotspotClick(h); 
+                });
+                el.addEventListener('touchend', (e) => { 
+                    e.preventDefault(); 
+                    handleHotspotClick(h); 
+                });
+                el.addEventListener('touchmove', (e) => {
+                    // Detectar si el dedo está sobre este hotspot
+                    const touch = e.touches[0];
+                    const rect = el.getBoundingClientRect();
+                    if (touch.clientX >= rect.left && touch.clientX <= rect.right &&
+                        touch.clientY >= rect.top && touch.clientY <= rect.bottom) {
+                        e.preventDefault();
+                        handleHotspotClick(h);
+                    }
+                });
+                
+                hotspotsLayer.appendChild(el);
+            });
+
+            totalCount.innerText = level.hotspots.length;
+        }
+
+        function showStartScreen() {
+            const level = levels[currentLevelIndex];
+            overlayTitle.innerText = `Nivel ${level.id}: ${level.name}`;
+            overlayMessage.innerText = `Encuentra las ${level.hotspots.length} infracciones ambientales en este entorno.`;
+            
+            overlayIconContainer.className = "inline-block p-4 rounded-full bg-blue-100 text-blue-600 mb-6";
+            overlayIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0118 0z" /></svg>`;
+            
+            actionBtn.innerHTML = `<span>Comenzar Inspección</span><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            actionBtn.disabled = false;
+            actionBtn.classList.remove('bg-gray-800', 'hover:bg-gray-900', 'bg-blue-600', 'hover:bg-blue-700', 'opacity-70');
+            actionBtn.classList.add('bg-green-600', 'hover:bg-green-700');
+            actionBtn.onclick = startLevel;
+
+            document.getElementById('leaderboard-btn').classList.remove('hidden');
+            gameOverlay.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        window.startLevel = function() {
+            if (isPlaying) return;
+            
+            const level = levels[currentLevelIndex];
+            isPlaying = true;
+            timeLeft = level.time;
+            
+            updateTimerDisplay();
+            
+            gameOverlay.classList.add('opacity-0', 'pointer-events-none');
+            
+            document.querySelectorAll('.hotspot').forEach(el => {
+                if(!el.classList.contains('found')) {
+                    el.style.pointerEvents = 'auto';
+                }
+            });
+
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                updateTimerDisplay();
+                if (timeLeft <= 0) endLevel(false);
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            timerDisplay.innerText = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            
+            const percentage = (timeLeft / levels[currentLevelIndex].time) * 100;
+            timerBar.style.width = `${percentage}%`;
+            
+            if (percentage < 20) {
+                timerBar.classList.remove('bg-green-500');
+                timerBar.classList.add('bg-red-500');
+            } else {
+                timerBar.classList.add('bg-green-500');
+                timerBar.classList.remove('bg-red-500');
+            }
+        }
+
+        function handleHotspotClick(hotspotData) {
+            if (!isPlaying) return;
+
+            playSound('bien');
+
+            const el = document.getElementById(`hotspot-${hotspotData.id}`);
+            el.classList.add('found');
+            
+            currentLevelScore++;
+            globalScore++;
+            scoreCount.innerText = currentLevelScore;
+
+            showModal(hotspotData);
+
+            if (currentLevelScore === levels[currentLevelIndex].hotspots.length) {
+                setTimeout(() => endLevel(true), 500);
+            }
+        }
+
+        function showModal(data) {
+            modalTitle.innerText = data.title;
+            modalProblem.innerText = data.problem;
+            modalSolution.innerText = data.solution;
+            
+            feedbackModal.classList.remove('pointer-events-none', 'opacity-0');
+            modalContent.classList.remove('scale-90');
+            modalContent.classList.add('scale-100');
+        }
+
+        window.closeModal = function() {
+            feedbackModal.classList.add('pointer-events-none', 'opacity-0');
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-90');
+        }
+
+        function endLevel(won) {
+            clearInterval(timerInterval);
+            isPlaying = false;
+            
+            // Registrar tiempo usado
+            const timeUsed = levels[currentLevelIndex].time - timeLeft;
+            globalTimeUsed += timeUsed;
+            
+            if (won) {
+                if (currentLevelIndex < levels.length - 1) {
+                    setupNextLevelScreen();
+                } else {
+                    finishGameSequence();
+                }
+            } else {
+                setupGameOverScreen();
+            }
+            
+            document.getElementById('leaderboard-btn').classList.add('hidden'); // Ocultar en pantallas intermedias
+            gameOverlay.classList.remove('opacity-0', 'pointer-events-none');
+        }
+
+        function setupNextLevelScreen() {
+            overlayTitle.innerText = "¡Nivel Completado!";
+            overlayMessage.innerText = "Has limpiado esta área. ¡Prepárate para la siguiente!";
+            
+            overlayIconContainer.className = "inline-block p-4 rounded-full bg-yellow-100 text-yellow-600 mb-6";
+            overlayIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>`;
+            
+            actionBtn.innerHTML = `<span>Siguiente Nivel</span><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>`;
+            actionBtn.disabled = false;
+            actionBtn.classList.remove('bg-green-600', 'hover:bg-green-700', 'bg-gray-800', 'opacity-70');
+            actionBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+            
+            actionBtn.onclick = () => {
+                currentLevelIndex++;
+                loadLevelUI(currentLevelIndex);
+                showStartScreen();
+            };
+        }
+
+        async function finishGameSequence() {
+            overlayTitle.innerText = "¡Juego Completado!";
+            overlayMessage.innerText = `¡Eres un Eco Inspector experto!\nPuntaje Total: ${globalScore} | Tiempo: ${globalTimeUsed}s\nGuardando puntuación...`;
+            
+            overlayIconContainer.className = "inline-block p-4 rounded-full bg-green-100 text-green-600 mb-6";
+            overlayIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            
+            actionBtn.innerHTML = `<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Procesando...`;
+            actionBtn.disabled = true;
+            actionBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+            actionBtn.classList.add('bg-green-600', 'opacity-70');
+
+            // Save to Firebase
+            if(window.saveScoreToFirebase) {
+                await window.saveScoreToFirebase(playerName, globalScore, globalTimeUsed);
+            }
+
+            // Muestra tabla
+            showLeaderboard(true);
+        }
+
+        function setupGameOverScreen() {
+            overlayTitle.innerText = "Tiempo Agotado";
+            overlayMessage.innerText = `No lograste encontrar todas las infracciones a tiempo. Encontraste ${currentLevelScore} de ${levels[currentLevelIndex].hotspots.length}.`;
+            
+            overlayIconContainer.className = "inline-block p-4 rounded-full bg-red-100 text-red-600 mb-6";
+            overlayIconContainer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            
+            actionBtn.innerHTML = `<span>Reintentar Nivel</span>`;
+            actionBtn.disabled = false;
+            actionBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700', 'opacity-70');
+            actionBtn.classList.add('bg-gray-800', 'hover:bg-gray-900');
+            
+            actionBtn.onclick = () => {
+                // Let's reset the current level
+                loadLevelUI(currentLevelIndex);
+                showStartScreen();
+            };
+            
+            // Allow finishing and saving score if they want to stop
+            const finishBtn = document.createElement('button');
+            finishBtn.innerText = "Finalizar Partida y Guardar";
+            finishBtn.className = "mt-4 text-gray-500 hover:text-gray-800 underline text-sm";
+            finishBtn.onclick = async () => {
+                finishBtn.remove();
+                await finishGameSequence();
+            };
+            
+            if(!document.getElementById('finish-early-btn')) {
+                finishBtn.id = "finish-early-btn";
+                actionBtn.parentNode.appendChild(finishBtn);
+            }
+        }
+
+        window.restartGameFull = function() {
+            closeLeaderboard();
+            currentLevelIndex = 0;
+            globalScore = 0;
+            globalTimeUsed = 0;
+            
+            const fbtn = document.getElementById('finish-early-btn');
+            if(fbtn) fbtn.remove();
+            
+            actionBtn.disabled = false;
+            actionBtn.classList.remove('opacity-70');
+            
+            loadLevelUI(currentLevelIndex);
+            showStartScreen();
+        }
+
+        // Leaderboard logic
+        window.showLeaderboard = async function(isEndOfGame = false) {
+            podiumModal.classList.remove('opacity-0', 'pointer-events-none');
+            podiumLoading.classList.remove('hidden');
+            podiumTop3.classList.add('hidden');
+            podiumList.classList.add('hidden');
+            document.getElementById('podium-action-container').classList.add('hidden');
+            podiumTop3.innerHTML = '';
+            podiumList.innerHTML = '';
+            
+            if(window.getTopScores) {
+                const scores = await window.getTopScores();
+                if (scores === null) {
+                    podiumLoading.classList.remove('hidden');
+                    podiumLoading.innerHTML = `<p class="text-red-500 font-bold text-lg">❌ Error al conectar con la base de datos.</p><p class="text-gray-400 text-sm mt-2">Verifica tu conexión a internet e intenta de nuevo.</p>`;
+                } else {
+                    renderLeaderboard(scores, isEndOfGame);
+                }
+            } else {
+                podiumLoading.classList.remove('hidden');
+                podiumLoading.innerHTML = `<p class="text-red-500 font-bold text-lg">❌ Error: Base de datos no inicializada.</p>`;
+            }
+        }
+
+        window.closeLeaderboard = function() {
+            podiumModal.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        function renderLeaderboard(scores, isEndOfGame) {
+            podiumLoading.classList.add('hidden');
+            
+            if (isEndOfGame) {
+                document.getElementById('podium-action-container').classList.remove('hidden');
+            }
+            
+            if (!scores || scores.length === 0) {
+                podiumList.classList.remove('hidden');
+                podiumList.innerHTML = `<p class="text-center text-gray-500 py-8 text-lg">🎮 Aún no hay puntuaciones registradas.<br><span class="text-sm">¡Sé el primero en completar el juego!</span></p>`;
+                return;
+            }
+
+            podiumTop3.classList.remove('hidden');
+            podiumList.classList.remove('hidden');
+
+            const top3 = scores.slice(0, 3);
+            const rest = scores.slice(3, 10);
+
+            const podiumStyles = [
+                { height: 'h-40 md:h-48', color: 'bg-yellow-400', shadow: 'shadow-yellow-400/50', border: 'border-yellow-500', icon: '🥇', label: '1er Lugar', order: 'order-2' },
+                { height: 'h-32 md:h-40', color: 'bg-gray-300', shadow: 'shadow-gray-400/50', border: 'border-gray-400', icon: '🥈', label: '2do Lugar', order: 'order-1' },
+                { height: 'h-24 md:h-32', color: 'bg-orange-400', shadow: 'shadow-orange-500/50', border: 'border-orange-500', icon: '🥉', label: '3er Lugar', order: 'order-3' }
+            ];
+
+            const visualTop3 = [];
+            if(top3[1]) visualTop3.push({data: top3[1], style: podiumStyles[1]});
+            if(top3[0]) visualTop3.push({data: top3[0], style: podiumStyles[0]});
+            if(top3[2]) visualTop3.push({data: top3[2], style: podiumStyles[2]});
+
+            visualTop3.forEach((item) => {
+                const html = `
+                <div class="flex flex-col items-center ${item.style.order} podium-place w-24 md:w-32">
+                    <div class="text-3xl md:text-5xl mb-2 drop-shadow-md">${item.style.icon}</div>
+                    <div class="font-bold text-gray-800 text-sm md:text-lg text-center truncate w-full px-1" title="${item.data.name}">${item.data.name}</div>
+                    <div class="text-xs text-gray-600 mb-1">${item.data.score} pts | ${item.data.time}s</div>
+                    <div class="w-full ${item.style.height} ${item.style.color} rounded-t-lg shadow-lg ${item.style.shadow} border-t-4 ${item.style.border} flex justify-center items-start pt-4 text-white font-black text-xl">
+                    </div>
+                </div>`;
+                podiumTop3.innerHTML += html;
+            });
+
+            rest.forEach((data, index) => {
+                const html = `
+                <div class="flex justify-between items-center bg-gray-50 p-3 md:p-4 rounded-xl border border-gray-100 hover:bg-green-50 transition">
+                    <div class="flex items-center gap-4">
+                        <span class="font-black text-gray-400 w-6 text-right">${index + 4}.</span>
+                        <span class="font-bold text-gray-800 text-sm md:text-base">${data.name}</span>
+                    </div>
+                    <div class="flex items-center gap-3 md:gap-6 text-sm md:text-base">
+                        <span class="font-black text-green-600">${data.score} pts</span>
+                        <span class="text-gray-500 text-xs md:text-sm font-mono flex items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>${data.time}s</span>
+                    </div>
+                </div>`;
+                podiumList.innerHTML += html;
+            });
+        }
+
+        // Lógica para que el personaje se mueva donde se hace clic
+        gameContainerElement.addEventListener('click', (e) => {
+            if (!isPlaying) return;
+            
+            // Si el click no fue en un hotspot, reproducir sonido de "mal"
+            if (!e.target.closest('.hotspot')) {
+                playSound('mal');
+            }
+
+            const rect = gameContainerElement.getBoundingClientRect();
+            // Calcular posición del clic en porcentajes respecto al contenedor
+            const xPercentage = ((e.clientX - rect.left) / rect.width) * 100;
+            const yPercentage = ((e.clientY - rect.top) / rect.height) * 100;
+
+            // Orientar la mascota (flip horizontal) dependiendo de a dónde va
+            const currentLeft = parseFloat(movingCharacter.style.left) || 50;
+            if (xPercentage > currentLeft) {
+                movingCharacter.style.transform = "translate(-50%, -50%) scaleX(1)";
+            } else {
+                movingCharacter.style.transform = "translate(-50%, -50%) scaleX(-1)";
+            }
+
+            // Cambiar imagen a "bien" al moverse
+            movingCharacter.src = "bien.png";
+
+            // Mover la mascota suavemente
+            movingCharacter.style.left = `${xPercentage}%`;
+            movingCharacter.style.top = `${yPercentage}%`;
+        });
+
+        // Regresar a la animación "mal" al terminar de moverse
+        movingCharacter.addEventListener('transitionend', () => {
+            movingCharacter.src = "mal2.png";
+        });
+
+        // Lógica de Intro Cinematográfica
+        function playCinematicIntro() {
+            const introDiv = document.getElementById('cinematic-intro');
+            const logo = document.getElementById('intro-logo');
+            const slogan = document.getElementById('intro-slogan');
+            const footer = document.getElementById('intro-footer');
+            const audio = document.getElementById('intro-audio');
+            
+            let introCompleted = false;
+            
+            function skipIntro() {
+                if (introCompleted) return;
+                introCompleted = true;
+                introDiv.classList.add('opacity-0');
+                setTimeout(() => {
+                    introDiv.classList.add('hidden');
+                    introDiv.removeEventListener('click', skipIntro);
+                    initGame();
+                }, 300);
+            }
+            
+            // Permitir saltar la intro con click
+            introDiv.addEventListener('click', skipIntro);
+            
+            // Intentar reproducir audio inicial
+            audio.play().catch(e => console.log("Audio autoplay bloqueado:", e));
+            
+            setTimeout(() => {
+                if (!introCompleted) {
+                    logo.classList.remove('opacity-0', 'scale-50');
+                    logo.classList.add('opacity-100', 'scale-100');
+                }
+            }, 300);
+
+            setTimeout(() => {
+                if (!introCompleted) {
+                    slogan.classList.remove('opacity-0');
+                    slogan.classList.add('opacity-100');
+                    footer.classList.remove('opacity-0');
+                    footer.classList.add('opacity-100');
+                }
+            }, 1300);
+
+            setTimeout(() => {
+                if (!introCompleted) {
+                    skipIntro();
+                }
+            }, 3000); // Reducido de 4000 + 1000 a 3000 total
+        }
+
+        // Iniciar intro inmediatamente
+        window.addEventListener('load', playCinematicIntro, { once: true });
+        
+        // Fallback en caso de que load no se dispare rápido
+        setTimeout(playCinematicIntro, 100);
+
+    </script>
+</body>
+</html>
